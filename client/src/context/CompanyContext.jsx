@@ -8,10 +8,15 @@ export function CompanyProvider({ children }) {
   const [companies, setCompanies] = useState([]);
   const [tempCompany, setTempCompany] = useState(null);
 
-  async function loadCompanies() {
-    const res = await API.get("/companies");
+  async function loadCompanies(companyType) {
+    const res = await API.get(
+      companyType
+        ? `/companies?companyType=${companyType}`
+        : "/companies"
+    );
     setCompanies(res.data);
   }
+
 
   // ✅ TEMP (frontend only)
   function selectTempCompany(company) {
@@ -28,7 +33,7 @@ export function CompanyProvider({ children }) {
   }
 
   useEffect(() => {
-    loadCompanies();
+    loadCompanies(); // initial load (no filter)
 
     const socket = getSocket();
     const handler = () => {
@@ -39,12 +44,14 @@ export function CompanyProvider({ children }) {
     return () => socket.off("documents-updated", handler);
   }, []);
 
+
   return (
     <CompanyContext.Provider
       value={{
         companies,
         tempCompany,
-        selectTempCompany, // ✅ now exists
+        loadCompanies,     
+        selectTempCompany,
         clearTempCompany,
         selectCompany,
       }}

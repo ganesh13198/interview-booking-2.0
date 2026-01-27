@@ -86,7 +86,7 @@ if (myDocument?.status !== "ACTIVE") {
     myDocument?.company?.name || "-";
 
   const doj =
-    myDocument?.formData?.["Joining Date"] || "-";
+    myDocument?.formData?.["Joining Date (Not Holiday or Saturday or Sunday)"] || "-";
 
   /* ---------------- UI ---------------- */
 
@@ -128,7 +128,7 @@ if (myDocument?.status !== "ACTIVE") {
           />
 
           <Input
-            label="Resignation Date"
+            label="Resignation Date (Not Holiday or Saturday or Sunday)"
             type="date"
             value={form.resignationDate}
             error={errors.resignationDate}
@@ -136,7 +136,7 @@ if (myDocument?.status !== "ACTIVE") {
           />
 
           <Input
-            label="Relieving Date"
+            label="Relieving Date (Not Holiday or Saturday or Sunday)"
             type="date"
             value={form.relievingDate}
             error={errors.relievingDate}
@@ -144,7 +144,7 @@ if (myDocument?.status !== "ACTIVE") {
           />
 
           <Input
-            label="Experience / Service Letter Received Date"
+            label="Experience / Service Letter Received Date (Not Holiday or Saturday or Sunday)"
             type="date"
             value={form.experienceLetterDate}
             error={errors.experienceLetterDate}

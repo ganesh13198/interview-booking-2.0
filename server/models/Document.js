@@ -16,6 +16,13 @@ const DocumentSchema = new mongoose.Schema(
       index: true,
     },
 
+    companyTypeSnapshot: {
+      type: String,
+      enum: ["WITH_PF", "WITHOUT_PF", "INTERNSHIP"],
+      index: true,
+    },
+
+
     status: {
       type: String,
       enum: ["ACTIVE", "RESET_REQUESTED", "RESET", "COMPLETED"],
@@ -23,6 +30,10 @@ const DocumentSchema = new mongoose.Schema(
       index: true,
     },
 
+    /* ---------------- CYCLE COMPLETION TIMESTAMP ---------------- */
+    cycleCompletedAt: {  // ✅ ADD THIS FIELD
+      type: Date
+    },
 
     /* ---------------- RESET INFO ---------------- */
     resetReasonType: {
@@ -37,6 +48,11 @@ const DocumentSchema = new mongoose.Schema(
     },
     resetAt: Date,
 
+    resetTargetCompanyType: {
+      type: String,
+      enum: ["WITH_PF", "WITHOUT_PF", "INTERNSHIP"],
+    },
+
     resetNote: {
       type: String,
       trim: true,
@@ -46,12 +62,16 @@ const DocumentSchema = new mongoose.Schema(
     resetRejectedReadAt: Date,
 
 
-
     /* ---------------- INITIAL ---------------- */
     formData: { type: Object, default: {} },
     initialAppliedAt: Date,
     initialApproved: { type: Boolean, default: false },
     initialApprovedAt: Date,
+
+    finalRequired: {
+      type: Boolean,
+      default: true,
+    },
 
     /* ---------------- FINAL ---------------- */
     finalFormData: { type: Object, default: {} },

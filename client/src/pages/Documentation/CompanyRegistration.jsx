@@ -38,19 +38,19 @@ const FIELD_LIST = [
 
   { label: "UAN Number", format: v => digitsOnly(v).slice(0, 12), required: true, length: 12 },
 
-  { label: "Offer Date", type: "date", required: true },
-  { label: "Joining Date", type: "date", required: true },
+  { label: "Offer Date (Not Holiday or Saturday or Sunday)", type: "date", required: true },
+  { label: "Joining Date (Not Holiday or Saturday or Sunday)", type: "date", required: true },
 
   { label: "Joining CTC", format: decimalOnly, required: true },
   { label: "Joining Designation", format: lettersWithSpace, required: true },
 
-  { label: "Recent Hike Date", type: "date", required: true},
+  { label: "Recent Hike Date (Not Holiday or Saturday or Sunday)", type: "date", required: true},
 
   { label: "Current CTC", format: decimalOnly, required: true },
   { label: "Current Designation", format: lettersWithSpace, required: true },
 
-  { label: "Resignation Date (Not on Weekend or Holiday)", type: "date", required: true },
-  { label: "Reliving or Last Working Day Date (Not on Weekend or Holiday)", type: "date", required: true },
+  { label: "Resignation Date (Not Holiday or Saturday or Sunday)", type: "date", required: true },
+  { label: "Reliving or Last Working Day Date (Not Holiday or Saturday or Sunday)", type: "date", required: true },
 
   { label: "PF Required", type: "select", options: ["Yes", "No"], required: true },
 

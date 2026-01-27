@@ -5,8 +5,32 @@ import API from "../../services/api";
 import DocumentTimeline from "../../components/DocumentTimeline";
 import {
   downloadFinalPDF,
-  downloadRegistrationPDF,
+  downloadRegistrationPDF, downloadInternshipPDF,
 } from "../../utils/documentExport";
+
+const INTERNSHIP_FIELDS_ORDER = [
+  "Full Name (As Per Aadhaar)",
+  "Father Name",
+  "Mother Name",
+  "Date Of Birth",
+
+  "Offer Date",
+  "Joining Date",
+
+  "Joining Designation",
+  "Current Designation",
+
+  "Resignation Date",
+  "Reliving Date (Last Working Day)",
+
+  "Highest Education Qualification",
+  "Year of Pass",
+  "Technology (Course Name)",
+  "Gender",
+
+  "Permanent Address (As Per Aadhaar)",
+];
+
 
 /* ================= FIELD ORDER ================= */
 
@@ -18,15 +42,15 @@ const INITIAL_FIELDS_ORDER = [
   "Date Of Birth",
   "UAN Number",
   "Permanent Address (As Per Aadhaar)",
-  "Offer Date",
-  "Joining Date",
+  "Offer Date (Not Holiday or Saturday or Sunday)",
+  "Joining Date (Not Holiday or Saturday or Sunday)",
   "Joining CTC",
   "Joining Designation",
-  "Recent Hike Date",
+  "Recent Hike Date (Not Holiday or Saturday or Sunday)",
   "Current CTC",
   "Current Designation",
-  "Resignation Date (Not on Weekend or Holiday)",
-  "Reliving or Last Working Day Date (Not on Weekend or Holiday)",
+  "Resignation Date (Not Holiday or Saturday or Sunday)",
+  "Reliving or Last Working Day Date (Not Holiday or Saturday or Sunday)",
   "PF Required",
   "Highest Education Qualification",
   "Year of Pass",
@@ -43,11 +67,13 @@ const FINAL_FIELDS_ORDER = [
   "Name",
   "Consultancy Name",
   "Employee ID",
-  "Date of Joining",
-  "Resignation Date",
-  "Relieving Date",
-  "Experience Letter Received Date",
+  "Date of Joining (Not Holiday or Saturday or Sunday)",
+  "Resignation Date (Not Holiday or Saturday or Sunday)",
+  "Relieving Date (Not Holiday or Saturday or Sunday)",
+  "Experience Letter Received Date (Not Holiday or Saturday or Sunday)",
 ];
+
+
 
 /* ================= MAIN ================= */
 
@@ -90,7 +116,7 @@ export default function AdminStudentDocuments() {
     }
   }
 
-  
+
   if (loading) {
     return (
       <div className="bg-slate-800 p-8 rounded-xl text-center">
@@ -101,21 +127,33 @@ export default function AdminStudentDocuments() {
 
   if (!doc) return null;
 
+  const isInternship = doc.company?.companyType === "INTERNSHIP";
+
+
   const finalSubmitted =
     doc.finalFormData && Object.keys(doc.finalFormData).length > 0;
 
   const finalViewData = finalSubmitted
     ? {
-      Name: doc.formData["Full Name (As Per Aadhaar)"],
+      Name: doc.formData?.["Full Name (As Per Aadhaar)"],
       "Consultancy Name": doc.company?.name,
-      "Employee ID": doc.finalFormData.employeeId,
-      "Date of Joining": doc.formData["Joining Date"],
-      "Resignation Date": doc.finalFormData.resignationDate,
-      "Relieving Date": doc.finalFormData.relievingDate,
-      "Experience Letter Received Date":
-        doc.finalFormData.experienceLetterDate,
+      "Employee ID": doc.finalFormData?.employeeId,
+
+      "Date of Joining (Not Holiday or Saturday or Sunday)":
+        doc.formData?.["Joining Date (Not Holiday or Saturday or Sunday)"],
+
+      "Resignation Date (Not Holiday or Saturday or Sunday)":
+        doc.finalFormData?.resignationDate,
+
+      "Relieving Date (Not Holiday or Saturday or Sunday)":
+        doc.finalFormData?.relievingDate,
+
+      "Experience Letter Received Date (Not Holiday or Saturday or Sunday)":
+        doc.finalFormData?.experienceLetterDate,
     }
     : null;
+
+
 
   return (
     <div className="space-y-6">
@@ -186,23 +224,32 @@ export default function AdminStudentDocuments() {
         open={openInitial}
         toggle={() => setOpenInitial(v => !v)}
       >
-        <ReadOnlyFields data={doc.formData} order={INITIAL_FIELDS_ORDER} />
+        <ReadOnlyFields
+          data={doc.formData}
+          order={isInternship ? INTERNSHIP_FIELDS_ORDER : INITIAL_FIELDS_ORDER}
+        />
 
         <ActionButtons
           onPdf={() =>
-            downloadRegistrationPDF(doc.company?.name, doc.formData)
+            isInternship
+              ? downloadInternshipPDF(doc.company?.name, doc.formData)
+              : downloadRegistrationPDF(doc.company?.name, doc.formData)
           }
         />
+
       </ExpandableSection>
 
       {/* ================= FINAL DOCUMENTS ================= */}
-      {finalSubmitted && (
+      {doc.company?.companyType !== "INTERNSHIP" && finalSubmitted && (
         <ExpandableSection
           title="Final Documents"
           open={openFinal}
           toggle={() => setOpenFinal(v => !v)}
         >
-          <ReadOnlyFields data={finalViewData} order={FINAL_FIELDS_ORDER} />
+          <ReadOnlyFields
+            data={finalViewData}
+            order={FINAL_FIELDS_ORDER}
+          />
 
           <ActionButtons
             onPdf={() =>
@@ -215,7 +262,6 @@ export default function AdminStudentDocuments() {
           />
         </ExpandableSection>
       )}
-
       {/* ================= REJECT RESET MODAL ================= */}
       {showRejectModal && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center">
@@ -243,7 +289,7 @@ export default function AdminStudentDocuments() {
                 onClick={() => setShowRejectModal(false)}
                 className="bg-slate-700 px-4 py-2 rounded"
               >
-                Close 
+                Close
               </button>
 
               <button
@@ -293,15 +339,18 @@ function ExpandableSection({ title, open, toggle, children }) {
 function ReadOnlyFields({ data, order }) {
   return (
     <div className="grid md:grid-cols-2 gap-3">
-      {order.map(k => (
-        <div key={k} className="bg-slate-900 p-3 rounded">
-          <div className="text-xs text-slate-400">{k}</div>
-          <div className="text-white">{data?.[k] || "-"}</div>
-        </div>
-      ))}
+      {order
+        .filter(k => data?.[k] !== undefined)
+        .map(k => (
+          <div key={k} className="bg-slate-900 p-3 rounded">
+            <div className="text-xs text-slate-400">{k}</div>
+            <div className="text-white">{data[k]}</div>
+          </div>
+        ))}
     </div>
   );
 }
+
 
 function ActionButtons({ onPdf }) {
   return (

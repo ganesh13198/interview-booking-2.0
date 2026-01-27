@@ -4,6 +4,13 @@ const CompanySchema = new mongoose.Schema(
   {
     name: { type: String, required: true, unique: true },
 
+    companyType: {
+      type: String,
+      enum: ["WITH_PF", "WITHOUT_PF", "INTERNSHIP"],
+      required: true,
+      index: true
+    },
+
     website: {
       type: String,
       set: v => {
@@ -23,7 +30,5 @@ const CompanySchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
-
-CompanySchema.index({ isActive: 1 });
 
 export default mongoose.model("Company", CompanySchema);

@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import { useDocuments } from "../../context/DocumentContext";
 import { getSocket } from "../../socket";
-import { downloadRegistrationPDF, downloadFinalPDF } from "../../utils/documentExport";
+import { downloadRegistrationPDF, downloadFinalPDF, downloadInternshipPDF } from "../../utils/documentExport";
 import API from "../../services/api";
 import { useLocation, useNavigate } from "react-router-dom";
 
@@ -30,6 +30,28 @@ const properCaseName = v =>
     .toLowerCase()
     .replace(/\b\w/g, c => c.toUpperCase());
 
+const INTERNSHIP_INITIAL_FIELD_CONFIG = [
+  { label: "Full Name (As Per Aadhaar)", key: "Full Name (As Per Aadhaar)", required: true },
+  { label: "Father Name", key: "Father Name", required: true },
+  { label: "Mother Name", key: "Mother Name", required: true },
+  { label: "Date Of Birth", key: "Date Of Birth", type: "date", required: true },
+
+  { label: "Offer Date", key: "Offer Date", type: "date", required: true },
+  { label: "Joining Date", key: "Joining Date", type: "date", required: true },
+
+  { label: "Joining Designation", key: "Joining Designation", required: true },
+  { label: "Current Designation", key: "Current Designation", required: true },
+
+  { label: "Resignation Date", key: "Resignation Date", type: "date", required: true },
+  { label: "Reliving Date (Last Working Day)", key: "Reliving Date (Last Working Day)", type: "date", required: true },
+
+  { label: "Highest Education Qualification", key: "Highest Education Qualification", required: true },
+  { label: "Year of Pass", key: "Year of Pass", required: true },
+
+  { label: "Technology (Course Name)", key: "Technology (Course Name)", required: true },
+  { label: "Gender", key: "Gender", required: true },
+];
+
 
 
 /* ================= FIELD CONFIG ================= */
@@ -46,19 +68,19 @@ const INITIAL_FIELD_CONFIG = [
 
   { label: "Permanent Address (As Per Aadhaar)", key: "Permanent Address (As Per Aadhaar)", required: true },
 
-  { label: "Offer Date", key: "Offer Date", type: "date", required: true },
-  { label: "Joining Date", key: "Joining Date", type: "date", required: true },
+  { label: "Offer Date (Not Holiday or Saturday or Sunday)", key: "Offer Date (Not Holiday or Saturday or Sunday)", type: "date", required: true },
+  { label: "Joining Date (Not Holiday or Saturday or Sunday)", key: "Joining Date (Not Holiday or Saturday or Sunday)", type: "date", required: true },
 
   { label: "Joining CTC", key: "Joining CTC", format: decimalOnly, required: true },
   { label: "Joining Designation", key: "Joining Designation", format: lettersWithSpace, required: true },
 
-  { label: "Recent Hike Date", key: "Recent Hike Date", type: "date", required: true },
+  { label: "Recent Hike Date (Not Holiday or Saturday or Sunday)", key: "Recent Hike Date (Not Holiday or Saturday or Sunday)", type: "date", required: true },
 
   { label: "Current CTC", key: "Current CTC", format: decimalOnly, required: true },
   { label: "Current Designation", key: "Current Designation", format: lettersWithSpace, required: true },
 
-  { label: "Resignation Date (Not on Weekend or Holiday)", key: "Resignation Date (Not on Weekend or Holiday)", type: "date", required: true },
-  { label: "Reliving or Last Working Day Date (Not on Weekend or Holiday)", key: "Reliving or Last Working Day Date (Not on Weekend or Holiday)", type: "date", required: true },
+  { label: "Resignation Date (Not Holiday or Saturday or Sunday)", key: "Resignation Date (Not Holiday or Saturday or Sunday)", type: "date", required: true },
+  { label: "Reliving or Last Working Day Date (Not Holiday or Saturday or Sunday)", key: "Reliving or Last Working Day Date (Not Holiday or Saturday or Sunday)", type: "date", required: true },
 
   { label: "PF Required", key: "PF Required", required: true },
 
@@ -81,15 +103,33 @@ const INITIAL_FIELD_CONFIG = [
 
 const FINAL_FIELD_CONFIG = [
   { label: "Employee ID", key: "employeeId" },
-  { label: "Resignation Date", key: "resignationDate", type: "date" },
-  { label: "Relieving Date", key: "relievingDate", type: "date" },
-  { label: "Experience Letter Received Date", key: "experienceLetterDate", type: "date" },
+  { label: "Resignation Date (Not Holiday or Saturday or Sunday)", key: "resignationDate", type: "date" },
+  { label: "Relieving Date (Not Holiday or Saturday or Sunday)", key: "relievingDate", type: "date" },
+  { label: "Experience Letter Received Date (Not Holiday or Saturday or Sunday)", key: "experienceLetterDate", type: "date" },
 ];
 
 const FINAL_DERIVED_FIELDS = [
   { label: "Name", get: d => d.formData?.["Full Name (As Per Aadhaar)"] },
   { label: "Consultancy Name", get: d => d.company?.name },
-  { label: "Date of Joining", get: d => d.formData?.["Joining Date"] },
+  {
+    label: "Date of Joining (Not Holiday or Saturday or Sunday)",
+    get: d => d.formData?.["Joining Date (Not Holiday or Saturday or Sunday)"],
+  },
+
+  { label: "Employee ID", get: d => d.finalFormData?.employeeId },
+
+  {
+    label: "Resignation Date (Not Holiday or Saturday or Sunday)",
+    get: d => d.finalFormData?.resignationDate,
+  },
+  {
+    label: "Relieving Date (Not Holiday or Saturday or Sunday)",
+    get: d => d.finalFormData?.relievingDate,
+  },
+  {
+    label: "Experience Letter Received Date (Not Holiday or Saturday or Sunday)",
+    get: d => d.finalFormData?.experienceLetterDate,
+  },
 ];
 
 
@@ -106,6 +146,8 @@ export default function AdminDocuments() {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const pageSize = 10;
+  const [companyTypeFilter, setCompanyTypeFilter] = useState("ALL");
+
 
 
   // 🔔 ADMIN ACTION COUNTERS
@@ -114,7 +156,10 @@ export default function AdminDocuments() {
   );
 
   const pendingFinal = adminDocs.filter(
-    d => Object.keys(d.finalFormData || {}).length > 0 && !d.finalApproved
+    d =>
+      d.company?.companyType !== "INTERNSHIP" &&
+      Object.keys(d.finalFormData || {}).length > 0 &&
+      !d.finalApproved
   );
 
   const resetRequests = adminDocs.filter(
@@ -126,14 +171,28 @@ export default function AdminDocuments() {
     const companyName = doc.company?.name?.toLowerCase() || "";
     const q = search.toLowerCase();
 
+    // 🔍 search filter
     if (!studentName.includes(q) && !companyName.includes(q)) return false;
 
+    // 🏢 company type filter ✅ FIXED
+    if (
+      companyTypeFilter !== "ALL" &&
+      doc.company?.companyType !== companyTypeFilter
+    ) {
+      return false;
+    }
+
+    // 📌 existing focus filters
     if (focusType === "initial") {
       return doc.initialAppliedAt && !doc.initialApproved;
     }
 
     if (focusType === "final") {
-      return Object.keys(doc.finalFormData || {}).length > 0 && !doc.finalApproved;
+      return (
+        doc.company?.companyType !== "INTERNSHIP" &&
+        Object.keys(doc.finalFormData || {}).length > 0 &&
+        !doc.finalApproved
+      );
     }
 
     if (focusType === "reset") {
@@ -142,7 +201,6 @@ export default function AdminDocuments() {
 
     return true;
   });
-
 
 
   // 📄 PAGINATION
@@ -218,7 +276,8 @@ export default function AdminDocuments() {
         {!focusType && "All Student Documents"}
       </h2>
       {/* 🔍 SEARCH */}
-      <div className="mb-4 max-w-md">
+      <div className="mb-4 flex flex-col md:flex-row gap-3 max-w-3xl">
+        {/* 🔍 SEARCH */}
         <input
           value={search}
           onChange={e => {
@@ -227,11 +286,28 @@ export default function AdminDocuments() {
           }}
           placeholder="Search by student or company name..."
           className="
-          w-full px-4 py-2 rounded-xl
-           bg-slate-800 border border-slate-700
-           text-white placeholder-slate-400
-           focus:outline-none focus:ring-2 focus:ring-cyan-500"
+      w-full md:w-1/2 px-4 py-2 rounded-xl
+      bg-slate-800 border border-slate-700
+      text-white placeholder-slate-400
+      focus:outline-none focus:ring-2 focus:ring-cyan-500"
         />
+
+        {/* 🏢 COMPANY TYPE DROPDOWN */}
+        <select
+          value={companyTypeFilter}
+          onChange={e => {
+            setCompanyTypeFilter(e.target.value);
+            setPage(1);
+          }}
+          className="
+      w-full md:w-1/3 px-4 py-2 rounded-xl
+      bg-slate-800 border border-slate-700
+      text-white focus:outline-none focus:ring-2 focus:ring-cyan-500"
+        >
+          <option value="WITH_PF">With-PF Company</option>
+          <option value="WITHOUT_PF">Without-PF Company</option>
+          <option value="INTERNSHIP">Internship Company</option>
+        </select>
       </div>
       <div className="flex justify-between mb-2 text-sm text-slate-400">
         <span>
@@ -246,7 +322,9 @@ export default function AdminDocuments() {
             <tr>
               <th className="p-4 text-center w-[5%]">S.No</th>
               <th className="p-4 text-left w-[25%]">Student</th>
-              <th className="p-4 text-left w-[35%]">Company</th>
+              <th className="p-4 text-left w-[35%]">
+                Company <span className="text-xs text-slate-400">(Type)</span>
+              </th>
               <th className="p-4 text-center w-[15%]">Initial</th>
               <th className="p-4 text-center w-[15%]">Final</th>
 
@@ -323,10 +401,14 @@ export default function AdminDocuments() {
                   </td>
 
                   {/* Company */}
-                  <td className="p-4 text-white font-medium">
-                    {doc.company?.name}
-                  </td>
+                  <td className="p-4">
+                    <div className="text-white font-medium">
+                      {doc.company?.name}
+                    </div>
 
+                    {/* 🏢 Company Type Badge */}
+                    <CompanyTypeBadge type={doc.company?.companyType} />
+                  </td>
                   {/* Initial Status */}
                   <td className="p-4 text-center">
                     <StatusPill approved={doc.initialApproved} />
@@ -334,9 +416,9 @@ export default function AdminDocuments() {
 
                   {/* Final Status */}
                   <td className="p-4 text-center">
-                    {resetPending ? (
-                      <span className="px-3 py-1 rounded-full text-xs bg-red-600/20 text-red-400 border border-red-500/30">
-                        Reset Requested
+                    {doc.company?.companyType === "INTERNSHIP" ? (
+                      <span className="px-3 py-1 rounded-full text-xs bg-purple-600/20 text-purple-400 border border-purple-500/30">
+                        Not Required
                       </span>
                     ) : Object.keys(doc.finalFormData || {}).length ? (
                       <StatusPill approved={doc.finalApproved} />
@@ -362,7 +444,6 @@ export default function AdminDocuments() {
                 </tr>
               );
             })}
-
           </tbody>
         </table>
       </div>
@@ -411,6 +492,8 @@ export default function AdminDocuments() {
 
 function StudentDocumentModal({ doc, onClose }) {
   const { editInitialDoc, editFinalDoc, approveDoc } = useDocuments();
+
+  const isInternship = doc.company?.companyType === "INTERNSHIP";
 
   const [initialData, setInitialData] = useState(doc.formData || {});
   const [finalData, setFinalData] = useState(doc.finalFormData || {});
@@ -463,10 +546,18 @@ function StudentDocumentModal({ doc, onClose }) {
   }
 
   function handleInitialAction(type) {
-    const valid = validateFields(INITIAL_FIELD_CONFIG, initialData);
+    const isInternship = doc.company?.companyType === "INTERNSHIP";
+
+    const config = isInternship
+      ? INTERNSHIP_INITIAL_FIELD_CONFIG
+      : INITIAL_FIELD_CONFIG;
+
+    const valid = validateFields(config, initialData);
     if (!valid) return;
+
     setConfirm(type);
   }
+
 
   function handleFinalAction(type) {
     const valid = validateFields(FINAL_FIELD_CONFIG, finalData);
@@ -494,14 +585,27 @@ function StudentDocumentModal({ doc, onClose }) {
     let valid = true;
 
     if (confirm === "save-initial" || confirm === "approve-initial") {
-      valid = validateFields(INITIAL_FIELD_CONFIG, initialData);
+      const isInternship = doc.company?.companyType === "INTERNSHIP";
+
+      valid = validateFields(
+        isInternship
+          ? INTERNSHIP_INITIAL_FIELD_CONFIG
+          : INITIAL_FIELD_CONFIG,
+        initialData
+      );
     }
 
     if (confirm === "save-final" || confirm === "approve-final") {
       valid = validateFields(FINAL_FIELD_CONFIG, finalData);
     }
 
-    if (!valid) return;
+    /* ✅ ADD THIS BLOCK HERE */
+    if (!valid) {
+      toast.error("Please fix validation errors before continuing");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+
 
     if (confirm === "save-initial") await editInitialDoc(doc._id, initialData);
     if (confirm === "approve-initial") await approveDoc(doc._id, "initial");
@@ -520,27 +624,61 @@ function StudentDocumentModal({ doc, onClose }) {
           {doc.student?.name} — Documents
         </h2>
 
-        <div className="grid md:grid-cols-4 gap-4 mb-6">
+        <div
+          className={`grid gap-4 mb-6 ${isInternship ? "md:grid-cols-2" : "md:grid-cols-4"
+            }`}
+        >
           <StatusBadge label="Initial Applied" value={doc.initialAppliedAt} />
           <StatusBadge label="Initial Approved" value={doc.initialApprovedAt} />
-          <StatusBadge label="Final Applied" value={doc.finalAppliedAt} />
-          <StatusBadge label="Final Approved" value={doc.finalApprovedAt} />
+
+          {!isInternship && (
+            <>
+              <StatusBadge label="Final Applied" value={doc.finalAppliedAt} />
+              <StatusBadge label="Final Approved" value={doc.finalApprovedAt} />
+            </>
+          )}
         </div>
 
         <Section
           title="Initial Documents"
-          config={INITIAL_FIELD_CONFIG}
+          config={
+            isInternship
+              ? INTERNSHIP_INITIAL_FIELD_CONFIG
+              : INITIAL_FIELD_CONFIG
+          }
           data={initialData}
           disabled={doc.initialApproved}
           onChange={setInitialData}
           errors={errors}
         />
 
-        <ActionButtons
-          onPdf={() => downloadRegistrationPDF(doc.company?.name, initialData)}
-          onWhatsApp={() => shareWhatsApp("Initial Documents", doc, initialData)}
-          onEmail={() => shareEmail("Initial Documents", doc, initialData)}
-        />
+
+        <div className="flex gap-3 mb-6 flex-wrap">
+
+          {/* 🟣 INTERNSHIP INITIAL */}
+          {doc.company?.companyType === "INTERNSHIP" && (
+            <button
+              onClick={() =>
+                downloadInternshipPDF(doc.company?.name, initialData)
+              }
+              className="bg-purple-600 px-5 py-2 rounded font-semibold"
+            >
+              Download Internship Documents
+            </button>
+          )}
+
+          {/* 🔵 REGISTRATION INITIAL */}
+          {doc.company?.companyType !== "INTERNSHIP" && (
+            <button
+              onClick={() =>
+                downloadRegistrationPDF(doc.company?.name, initialData)
+              }
+              className="bg-indigo-600 px-5 py-2 rounded font-semibold"
+            >
+              Download Registration Documents
+            </button>
+          )}
+        </div>
 
         {!doc.initialApproved && doc.status !== "RESET_REQUESTED" && (
           <>
@@ -559,50 +697,75 @@ function StudentDocumentModal({ doc, onClose }) {
           </>
         )}
 
-        {Object.keys(finalData).length > 0 && (
-          <>
-            <h3 className="text-lg font-semibold text-white mt-8 mb-3">
-              Final Documents
-            </h3>
+        {doc.company?.companyType !== "INTERNSHIP" &&
+          Object.keys(finalData).length > 0 && (
+            <>
+              <h3 className="text-lg font-semibold text-white mt-8 mb-3">
+                Final Documents
+              </h3>
 
-            <div className="grid md:grid-cols-2 gap-4 mb-6">
-              {FINAL_DERIVED_FIELDS.map(f => (
-                <ReadOnly key={f.label} label={f.label} value={f.get(doc)} />
-              ))}
-            </div>
+              <div className="grid md:grid-cols-2 gap-4 mb-6">
+                {FINAL_DERIVED_FIELDS.map(f => (
+                  <ReadOnly key={f.label} label={f.label} value={f.get(doc)} />
+                ))}
+              </div>
 
-            <Section title="Final Editable Fields" config={FINAL_FIELD_CONFIG} data={finalData} disabled={doc.finalApproved} onChange={setFinalData} errors={errors} />
+              <Section title="Final Editable Fields" config={FINAL_FIELD_CONFIG} data={finalData} disabled={doc.finalApproved} onChange={setFinalData} errors={errors} />
 
-            <ActionButtons
-              onPdf={() =>
-                downloadFinalPDF(
-                  doc.company?.name,
-                  doc.formData,        // ✅ initial form data (contains Full Name)
-                  doc.finalFormData    // ✅ final form data
-                )
-              }
-              onWhatsApp={() => shareWhatsApp("Final Documents", doc, finalData)}
-              onEmail={() => shareEmail("Final Documents", doc, finalData)}
-            />
+              {doc.company?.companyType !== "INTERNSHIP" &&
+  Object.keys(finalData).length > 0 && (
+    <>
+      <h3 className="text-lg font-semibold text-white mt-8 mb-3">
+        Final Documents
+      </h3>
 
-            {!doc.finalApproved && (
-              <>
-                <ActionBar
-                  onSave={() => handleFinalAction("save-final")}
-                  onApprove={() => handleFinalAction("approve-final")}
-                />
+      {/* READ-ONLY FINAL DATA */}
+      <div className="grid md:grid-cols-2 gap-4 mb-6">
+        {FINAL_DERIVED_FIELDS.map(f => (
+          <ReadOnly
+            key={f.label}
+            label={f.label}
+            value={f.get(doc)}
+          />
+        ))}
+      </div>
 
-                {/* ❌ CANCEL FINAL */}
-                <button
-                  onClick={() => setConfirm("cancel-final")}
-                  className="bg-red-700 px-4 py-2 rounded mb-6"
-                >
-                  Cancel Final
-                </button>
-              </>
-            )}
-          </>
-        )}
+      {/* 🟢 FINAL DOWNLOAD BUTTON */}
+      <div className="mb-6">
+        <button
+          onClick={() =>
+            downloadFinalPDF(
+              doc.company?.name,
+              doc.formData,
+              doc.finalFormData
+            )
+          }
+          className="bg-green-600 px-6 py-3 rounded-xl font-semibold"
+        >
+          Download Final Documents
+        </button>
+      </div>
+    </>
+  )}
+
+              {!doc.finalApproved && (
+                <>
+                  <ActionBar
+                    onSave={() => handleFinalAction("save-final")}
+                    onApprove={() => handleFinalAction("approve-final")}
+                  />
+
+                  {/* ❌ CANCEL FINAL */}
+                  <button
+                    onClick={() => setConfirm("cancel-final")}
+                    className="bg-red-700 px-4 py-2 rounded mb-6"
+                  >
+                    Cancel Final
+                  </button>
+                </>
+              )}
+            </>
+          )}
 
         <button onClick={onClose} className="mt-6 bg-slate-700 px-6 py-2 rounded-lg">
           Close
@@ -633,6 +796,37 @@ function StatusPill({ approved }) {
     </span>
   );
 }
+
+function CompanyTypeBadge({ type }) {
+  if (!type) return null;
+
+  const map = {
+    WITH_PF: {
+      label: "With-PF",
+      className: "bg-green-600/20 text-green-400 border border-green-500/30",
+    },
+    WITHOUT_PF: {
+      label: "Without-PF",
+      className: "bg-blue-600/20 text-blue-400 border border-blue-500/30",
+    },
+    INTERNSHIP: {
+      label: "Internship",
+      className: "bg-purple-600/20 text-purple-400 border border-purple-500/30",
+    },
+  };
+
+  const cfg = map[type];
+  if (!cfg) return null;
+
+  return (
+    <span
+      className={`inline-block mt-1 px-2 py-0.5 rounded-full text-xs font-semibold ${cfg.className}`}
+    >
+      {cfg.label}
+    </span>
+  );
+}
+
 
 /* ================= ADMIN ALERT CARD ================= */
 
@@ -734,15 +928,19 @@ function ReadOnly({ label, value }) {
 
 /* ================= ACTIONS ================= */
 
-function ActionButtons({ onPdf, onWhatsApp, onEmail }) {
+function ActionButtons({ onPdf }) {
   return (
-    <div className="flex gap-3 mb-6 flex-wrap">
-      <button onClick={onPdf} className="bg-indigo-600 px-4 py-2 rounded">Download PDF</button>
-      <button onClick={onWhatsApp} className="bg-green-600 px-4 py-2 rounded">WhatsApp</button>
-      <button onClick={onEmail} className="bg-blue-600 px-4 py-2 rounded">Email</button>
+    <div className="flex gap-3 mb-6">
+      <button
+        onClick={onPdf}
+        className="bg-indigo-600 px-5 py-2 rounded font-semibold"
+      >
+        Download PDF
+      </button>
     </div>
   );
 }
+
 
 function ActionBar({ onSave, onApprove }) {
   return (
@@ -808,23 +1006,4 @@ function ConfirmModal({ type, onCancel, onConfirm }) {
       </div>
     </div>
   );
-}
-
-/* ================= SHARE ================= */
-
-function formatShareText(title, doc, data) {
-  let t = `${title}\n\nStudent: ${doc.student?.name}\nCompany: ${doc.company?.name}\n\n`;
-  Object.entries(data).forEach(([k, v]) => (t += `${k}: ${v || "-"}\n`));
-  return t;
-}
-
-function shareWhatsApp(title, doc, data) {
-  window.open(
-    `https://wa.me/?text=${encodeURIComponent(formatShareText(title, doc, data))}`,
-    "_blank"
-  );
-}
-
-function shareEmail(title, doc, data) {
-  window.location.href = `mailto:?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(formatShareText(title, doc, data))}`;
 }

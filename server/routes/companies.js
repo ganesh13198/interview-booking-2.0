@@ -13,13 +13,16 @@ const router = express.Router();
 ========================================================= */
 router.get("/", auth, async (req, res) => {
   try {
-    const matchStage =
-      req.user.role === "admin"
-        ? {}
-        : {
+    const { companyType } = req.query;
+    const matchStage = {
+      ...(req.user.role !== "admin"
+        ? {
           isActive: true,
           $expr: { $lt: ["$selectedCount", "$maxStudents"] },
-        };
+        }
+        : {}),
+      ...(companyType ? { companyType } : {})
+    };
 
     const companies = await Company.aggregate([
       { $match: matchStage },
@@ -71,7 +74,6 @@ router.get("/", auth, async (req, res) => {
     res.status(500).json({ msg: "Server error" });
   }
 });
-
 
 /* 
 =========================================================
@@ -136,7 +138,6 @@ router.get("/:id/details", auth, async (req, res) => {
   }
 });
 
-
 /* =========================================================
    STUDENT DETAILS (ADMIN ONLY)
 ========================================================= */
@@ -186,43 +187,91 @@ router.post("/select", auth, async (req, res) => {
   try {
     const { companyId } = req.body;
 
-    /* -------------------------------------------
-       1️⃣ BLOCK if ACTIVE document exists
-    -------------------------------------------- */
+    // 1️⃣ Get company ONCE
+    const company = await Company.findById(companyId);
+    if (!company) {
+      return res.status(404).json({ msg: "Company not found" });
+    }
+
+    // 2️⃣ Block selection if another ACTIVE / RESET_REQUESTED cycle exists
     const activeDoc = await Document.findOne({
       student: req.user._id,
       status: { $in: ["ACTIVE", "RESET_REQUESTED"] },
     });
 
     if (activeDoc) {
-      return res.status(400).json({
-        msg: "Company already selected",
-      });
+      // ACTIVE → block everything
+      if (activeDoc.status === "ACTIVE") {
+        return res.status(400).json({
+          msg: "You already have an active document cycle",
+        });
+      }
+
+      // RESET_REQUESTED → block everything
+      if (activeDoc.status === "RESET_REQUESTED") {
+        return res.status(400).json({
+          msg: "Reset request is pending approval",
+        });
+      }
     }
 
-    /* -------------------------------------------
-       2️⃣ BLOCK re-apply to SAME company after RESET
-    -------------------------------------------- */
-    const previouslyReset = await Document.findOne({
+    // 🔒 RESET RESTRICTION LOGIC (IMPROVED)
+    const resetGate = await Document.findOne({
+      student: req.user._id,
+      status: "RESET",
+    }).sort({ resetAt: -1 });
+
+    if (resetGate) {
+      // Check if student has used/started this reset yet
+      const hasUsedReset = await Document.findOne({
+        student: req.user._id,
+        $or: [
+          { status: "ACTIVE" },
+          { status: "COMPLETED" }
+        ],
+        createdAt: { $gt: resetGate.resetAt } // Created AFTER the reset
+      });
+
+      // If reset NOT used yet AND trying to select different company type → BLOCK
+      if (!hasUsedReset && 
+          resetGate.resetTargetCompanyType !== company.companyType) {
+        return res.status(400).json({
+          msg: `You can only select ${resetGate.resetTargetCompanyType} companies right now`,
+        });
+      }
+      // If reset WAS used (has ACTIVE or COMPLETED doc after reset) → ALLOW any type
+      // (No restriction, continue with selection)
+    }
+
+    // 3️⃣ Block re-apply to SAME company if COMPLETED or has documents
+    const existingDocument = await Document.findOne({
       student: req.user._id,
       company: companyId,
-      status: "RESET",
     });
 
-    if (previouslyReset) {
-      return res.status(400).json({
-        msg: "You cannot reapply to this company. Please choose another company.",
-      });
+    if (existingDocument) {
+      const type = existingDocument.companyTypeSnapshot ||
+        existingDocument.company?.companyType;
+
+      // Check if document is COMPLETED
+      const isCompleted = existingDocument.status === "COMPLETED" ||
+        (type === "INTERNSHIP" && existingDocument.initialApproved) ||
+        (type !== "INTERNSHIP" && existingDocument.finalApproved);
+
+      // Check if document has any data (initial or final)
+      const hasDocumentData =
+        Object.keys(existingDocument.formData || {}).length > 0 ||
+        Object.keys(existingDocument.finalFormData || {}).length > 0;
+
+      // Block if COMPLETED or has any document data (except RESET status)
+      if (isCompleted || (hasDocumentData && existingDocument.status !== "RESET")) {
+        return res.status(400).json({
+          msg: "You cannot reapply to this company. Please choose another company.",
+        });
+      }
     }
 
-    /* -------------------------------------------
-       3️⃣ Validate company
-    -------------------------------------------- */
-    const company = await Company.findById(companyId);
-    if (!company) {
-      return res.status(404).json({ msg: "Company not found" });
-    }
-
+    // 4️⃣ Validate company status
     if (!company.isActive) {
       return res.status(400).json({ msg: "Company is disabled" });
     }
@@ -231,30 +280,9 @@ router.post("/select", auth, async (req, res) => {
       return res.status(400).json({ msg: "Company limit reached" });
     }
 
-    /* -------------------------------------------
-       4️⃣ Lock slot
-    -------------------------------------------- */
-    /*
-    company.selectedCount += 1;
-    await company.save();
-    */
-
-    /* -------------------------------------------
-       5️⃣ Create NEW ACTIVE document
-    -------------------------------------------- */
-    /*
-    await Document.create({
-      student: req.user._id,
-      company: company._id,
-      status: "ACTIVE",
-      formData: {},
-    });
-    */
-
     return res.json({
       msg: "Company selection confirmed",
     });
-
   } catch (err) {
     console.error("SELECT COMPANY ERROR:", err);
     return res.status(500).json({ msg: "Server error" });
@@ -272,13 +300,22 @@ router.post("/", auth, async (req, res) => {
       return res.status(403).json({ msg: "Admin only" });
     }
 
+    const { name, website, location, estd, maxStudents, companyType } = req.body;
+
+    if (!name || !website || !location || !estd || !maxStudents || !companyType) {
+      return res.status(400).json({
+        msg: "All fields including company type are required"
+      });
+    }
+
     const company = await Company.create({
-      name: req.body.name,
-      website: req.body.website,
-      location: req.body.location,
-      estd: req.body.estd,
-      maxStudents: req.body.maxStudents,
-      isActive: true, // ✅ ACTIVE BY DEFAULT
+      name,
+      website,
+      location,
+      estd,
+      maxStudents,
+      companyType,
+      isActive: true,
     });
 
     // 🔔 SOCKET UPDATE
@@ -300,15 +337,34 @@ router.put("/:id", auth, async (req, res) => {
       return res.status(403).json({ msg: "Admin only" });
     }
 
-    const company = await Company.findByIdAndUpdate(
-      req.params.id,
-      req.body,
-      { new: true }
-    );
+    const { name, website, location, estd, maxStudents, companyType } = req.body;
 
+    if (!name || !website || !location || !estd || !maxStudents || !companyType) {
+      return res.status(400).json({
+        msg: "All fields including company type are required"
+      });
+    }
+
+    const company = await Company.findById(req.params.id);
     if (!company) {
       return res.status(404).json({ msg: "Company not found" });
     }
+
+    // ❌ Prevent invalid maxStudents
+    if (maxStudents < company.selectedCount) {
+      return res.status(400).json({
+        msg: "Max students cannot be less than selected students"
+      });
+    }
+
+    company.name = name;
+    company.website = website;
+    company.location = location;
+    company.estd = estd;
+    company.maxStudents = maxStudents;
+    company.companyType = companyType;
+
+    await company.save();
 
     notifyDocumentsUpdated({ type: "company-updated", companyId: company._id });
 
@@ -318,6 +374,7 @@ router.put("/:id", auth, async (req, res) => {
     res.status(500).json({ msg: "Server error" });
   }
 });
+
 
 /* =========================================================
    TOGGLE COMPANY ACTIVE / INACTIVE (ADMIN)

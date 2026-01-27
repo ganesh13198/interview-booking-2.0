@@ -13,6 +13,10 @@ export default function AdminCompanies() {
   const [form, setForm] = useState({});
   const [showAddForm, setShowAddForm] = useState(false);
   const [selectedCompany, setSelectedCompany] = useState(null);
+  const [editCompany, setEditCompany] = useState(null);
+  const [error, setError] = useState("");
+  const [showDisabled, setShowDisabled] = useState(false);
+  const [companyTypeFilter, setCompanyTypeFilter] = useState("WITH_PF");
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -20,9 +24,20 @@ export default function AdminCompanies() {
   }, []);
 
   // 🔍 SEARCH FILTER
-  const filteredCompanies = companies.filter(c =>
-    c.name.toLowerCase().includes(search.toLowerCase())
-  );
+  const filteredCompanies = companies.filter(c => {
+    const matchesSearch = c.name
+      .toLowerCase()
+      .includes(search.toLowerCase());
+
+    const matchesStatus = showDisabled
+      ? !c.isActive
+      : c.isActive;
+
+    const matchesType = c.companyType === companyTypeFilter;
+
+    return matchesSearch && matchesStatus && matchesType;
+  });
+
 
   // 📄 PAGINATION
   const totalPages = Math.ceil(filteredCompanies.length / pageSize);
@@ -54,18 +69,51 @@ export default function AdminCompanies() {
 
 
   /* ================= ADD ================= */
-  async function addCompany(e) {
+  async function saveCompany(e) {
     e.preventDefault();
+    setError("");
 
-    await API.post("/companies", {
-      ...form,
-      website: normalizeWebsite(form.website),
-      maxStudents: Number(form.maxStudents),
-    });
+    const { name, website, location, estd, maxStudents } = form;
 
-    setForm({});
-    setShowAddForm(false);
-    loadCompanies();
+    // ❌ Validation
+    if (!name || !website || !location || !estd || !maxStudents) {
+      setError("All fields are required");
+      return;
+    }
+
+    if (Number(estd) < 1800 || Number(estd) > new Date().getFullYear()) {
+      setError("Established year is invalid");
+      return;
+    }
+
+    if (Number(maxStudents) <= 0) {
+      setError("Max students must be greater than 0");
+      return;
+    }
+
+    const payload = {
+      name: name.trim(),
+      website: normalizeWebsite(website),
+      location: location.trim(),
+      estd: Number(estd),
+      maxStudents: Number(maxStudents),
+      companyType: form.companyType,
+    };
+
+    try {
+      if (editCompany) {
+        await API.put(`/companies/${editCompany._id}`, payload);
+      } else {
+        await API.post("/companies", payload);
+      }
+
+      setForm({});
+      setEditCompany(null);
+      setShowAddForm(false);
+      loadCompanies();
+    } catch (err) {
+      setError(err.response?.data?.msg || "Failed to save company");
+    }
   }
 
 
@@ -93,12 +141,17 @@ export default function AdminCompanies() {
       {/* ================= ADD COMPANY FORM ================= */}
       {showAddForm && (
         <form
-          onSubmit={addCompany}
+          onSubmit={saveCompany}
           className="p-6 bg-slate-800 rounded-xl space-y-4 border border-slate-700"
         >
+          {error && (
+            <div className="bg-red-600/20 border border-red-500 text-red-300 px-4 py-2 rounded">
+              {error}
+            </div>
+          )}
           <div className="flex justify-between items-center">
             <h2 className="text-xl font-bold text-cyan-300">
-              Add Company
+              {editCompany ? "Edit Company" : "Add Company"}
             </h2>
 
             <button
@@ -109,6 +162,18 @@ export default function AdminCompanies() {
               ← Back
             </button>
           </div>
+
+          <select
+            value={form.companyType || ""}
+            onChange={e => setForm({ ...form, companyType: e.target.value })}
+            className="w-full p-2 rounded bg-slate-700"
+            required
+          >
+            <option value="">Select Company Type</option>
+            <option value="WITH_PF">With-PF Company</option>
+            <option value="WITHOUT_PF">Without-PF Company</option>
+            <option value="INTERNSHIP">Internship Company</option>
+          </select>
 
           <input
             className="w-full p-2 rounded bg-slate-700"
@@ -156,7 +221,11 @@ export default function AdminCompanies() {
 
             <button
               type="button"
-              onClick={() => setShowAddForm(false)}
+              onClick={() => {
+                setShowAddForm(false);
+                setEditCompany(null);
+                setForm({});
+              }}
               className="bg-slate-600 px-5 py-2 rounded hover:bg-slate-500"
             >
               Cancel
@@ -168,8 +237,10 @@ export default function AdminCompanies() {
       {/* ================= COMPANY LIST ================= */}
       {!showAddForm && (
         <div className="space-y-6">
-          {/* SEARCH + COUNT */}
+
+          {/* SEARCH + TOGGLE */}
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+            {/* SEARCH */}
             <input
               type="text"
               placeholder="Search company..."
@@ -181,21 +252,55 @@ export default function AdminCompanies() {
               className="bg-slate-900 border border-slate-700 px-4 py-2 rounded-xl text-white w-full md:w-64"
             />
 
-            <div className="text-sm text-slate-300">
-              Total Companies:
-              <span className="ml-2 text-cyan-400 font-bold">
-                {filteredCompanies.length}
-              </span>
+            <select
+              value={companyTypeFilter}
+              onChange={e => {
+                setCompanyTypeFilter(e.target.value);
+                setPage(1);
+              }}
+              className="bg-slate-900 border border-slate-700 px-4 py-2 rounded-xl text-white"
+            >
+              <option value="WITH_PF">With-PF Companies</option>
+              <option value="WITHOUT_PF">Without-PF Companies</option>
+              <option value="INTERNSHIP">Internship Companies</option>
+            </select>
+
+
+            {/* RIGHT SIDE */}
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => {
+                  setShowDisabled(prev => !prev);
+                  setPage(1);
+                }}
+                className={`px-4 py-2 rounded-xl font-semibold ${showDisabled
+                  ? "bg-green-600 hover:bg-green-500"
+                  : "bg-red-600 hover:bg-red-500"
+                  }`}
+              >
+                {showDisabled ? "Show Active" : "Show Disabled"}
+              </button>
+
+              <div className="text-sm text-slate-300">
+                Total:
+                <span className="ml-2 text-cyan-400 font-bold">
+                  {filteredCompanies.length}
+                </span>
+              </div>
             </div>
           </div>
+
+          {/* COMPANY CARDS */}
           {visibleCompanies.map((c, idx) => (
             <div
               key={c._id}
-              className={`p-5 rounded-xl flex justify-between items-start border ${c.isActive ? "bg-slate-700 border-slate-600" : "bg-slate-800 border-red-500/40"}`}
+              className={`p-5 rounded-xl flex justify-between items-start border ${c.isActive
+                ? "bg-slate-700 border-slate-600"
+                : "bg-slate-800 border-red-500/40"
+                }`}
             >
               {/* INFO */}
               <div>
-                {/* S.NO */}
                 <div className="text-slate-400 text-sm mb-1">
                   #{startIndex + idx + 1}
                 </div>
@@ -208,6 +313,7 @@ export default function AdminCompanies() {
                 </button>
 
                 <p className="text-sm text-slate-300">{c.location}</p>
+
                 <a
                   href={c.website}
                   target="_blank"
@@ -216,34 +322,21 @@ export default function AdminCompanies() {
                 >
                   {c.website}
                 </a>
+
                 <p className="text-xs text-slate-200 mt-1">
                   Selected: {c.selectedCount} / {c.maxStudents}
                 </p>
-                <div className="mt-2 grid grid-cols-2 gap-3 text-xs">
-                  <div className="bg-slate-800 rounded-lg px-3 py-2 border border-slate-600">
-                    <p className="text-slate-400">Initial Approved</p>
-                    <p className="text-cyan-300 font-bold text-lg">
-                      {c.initialApprovedCount ?? 0}
-                    </p>
-                  </div>
 
-                  <div className="bg-slate-800 rounded-lg px-3 py-2 border border-slate-600">
-                    <p className="text-slate-400">Final Approved</p>
-                    <p className="text-green-400 font-bold text-lg">
-                      {c.finalApprovedCount ?? 0}
-                    </p>
-                  </div>
-                </div>
-                <p className={`text-xs mt-1 font-semibold
-                  ${c.isActive ? "text-green-400" : "text-red-400"}
-                `}>
+                <p
+                  className={`text-xs mt-1 font-semibold ${c.isActive ? "text-green-400" : "text-red-400"
+                    }`}
+                >
                   Status: {c.isActive ? "Active" : "Disabled"}
                 </p>
               </div>
 
               {/* ACTIONS */}
               <div className="flex gap-2">
-                {/* VIEW DETAILS */}
                 <button
                   onClick={() => setSelectedCompany(c)}
                   className="px-4 py-2 rounded text-sm font-semibold bg-cyan-600 hover:bg-cyan-500"
@@ -251,21 +344,40 @@ export default function AdminCompanies() {
                   View
                 </button>
 
-                {/* TOGGLE */}
+                {c.isActive && (
+                  <button
+                    onClick={() => {
+                      setEditCompany(c);
+                      setForm({
+                        name: c.name,
+                        website: c.website,
+                        location: c.location,
+                        estd: c.estd,
+                        maxStudents: c.maxStudents,
+                        companyType: c.companyType,
+                      });
+                      setShowAddForm(true);
+                    }}
+                    className="px-4 py-2 rounded text-sm font-semibold bg-yellow-600 hover:bg-yellow-500"
+                  >
+                    Edit
+                  </button>
+                )}
+
                 <button
                   onClick={() => toggleCompany(c._id)}
-                  className={`px-4 py-2 rounded text-sm font-semibold
-                    ${c.isActive
-                      ? "bg-red-600 hover:bg-red-500"
-                      : "bg-green-600 hover:bg-green-500"}
-                    `}
+                  className={`px-4 py-2 rounded text-sm font-semibold ${c.isActive
+                    ? "bg-red-600 hover:bg-red-500"
+                    : "bg-green-600 hover:bg-green-500"
+                    }`}
                 >
                   {c.isActive ? "Disable" : "Activate"}
                 </button>
               </div>
             </div>
           ))}
-          {companies.length === 0 && (
+
+          {filteredCompanies.length === 0 && (
             <p className="text-center text-slate-400">
               No companies found
             </p>
@@ -274,43 +386,47 @@ export default function AdminCompanies() {
       )}
 
       {/* PAGINATION */}
-      {totalPages > 1 && (
-        <div className="flex justify-center gap-2 flex-wrap mt-4">
-          <button
-            onClick={() => page > 1 && setPage(page - 1)}
-            className="px-4 py-2 bg-slate-800 rounded hover:bg-slate-700"
-          >
-            Prev
-          </button>
-
-          {[...Array(totalPages)].map((_, i) => (
+      {
+        totalPages > 1 && (
+          <div className="flex justify-center gap-2 flex-wrap mt-4">
             <button
-              key={i}
-              onClick={() => setPage(i + 1)}
-              className={`px-4 py-2 rounded ${page === i + 1
+              onClick={() => page > 1 && setPage(page - 1)}
+              className="px-4 py-2 bg-slate-800 rounded hover:bg-slate-700"
+            >
+              Prev
+            </button>
+
+            {[...Array(totalPages)].map((_, i) => (
+              <button
+                key={i}
+                onClick={() => setPage(i + 1)}
+                className={`px-4 py-2 rounded ${page === i + 1
                   ? "bg-cyan-600 text-white"
                   : "bg-slate-800 text-slate-300"
-                }`}
+                  }`}
+              >
+                {i + 1}
+              </button>
+            ))}
+
+            <button
+              onClick={() => page < totalPages && setPage(page + 1)}
+              className="px-4 py-2 bg-slate-800 rounded hover:bg-slate-700"
             >
-              {i + 1}
+              Next
             </button>
-          ))}
+          </div>
+        )
+      }
 
-          <button
-            onClick={() => page < totalPages && setPage(page + 1)}
-            className="px-4 py-2 bg-slate-800 rounded hover:bg-slate-700"
-          >
-            Next
-          </button>
-        </div>
-      )}
-
-      {selectedCompany && (
-        <CompanyDetails
-          company={selectedCompany}
-          onClose={() => setSelectedCompany(null)}
-        />
-      )}
-    </div>
+      {
+        selectedCompany && (
+          <CompanyDetails
+            company={selectedCompany}
+            onClose={() => setSelectedCompany(null)}
+          />
+        )
+      }
+    </div >
   );
 }
